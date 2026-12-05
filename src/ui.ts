@@ -1,8 +1,8 @@
 import { SeaChart } from './chart'
 import { DISCOVERIES } from './world'
-import { canPlace, DOCK, firstFit, FISH, HOLD_COLS, HOLD_ROWS, LIGHT_SECONDS, type FishKind, type Night } from './game'
+import { canPlace, cargoName, cargoPrice, cargoSize, DOCK, firstFit, FISH, HOLD_COLS, HOLD_ROWS, LIGHT_SECONDS, type CargoKind, type FishKind, type Night } from './game'
 
-type Panel = 'board' | 'mira' | 'shop' | 'hold' | 'journal'
+type Panel = 'board' | 'mira' | 'shop' | 'hold' | 'journal' | 'tutorial'
 type Action = { text: string; kind?: 'primary' | 'danger'; key?: string } &
   ({ run: () => void; held?: false } | { held: true })
 type Copy = { title: string; text: string; speaker?: string; actions?: Action[] }
@@ -46,6 +46,9 @@ export class Interface {
   private stateSignature = ''
   private seconds = -1
   private savedDiscoveries = -1
+  private savedArtifacts = -1
+  private savedArtifactStock = -1
+  private savedHull = -1
   private side = el('side')
   private actions = el('actions')
   private route = el('route')
@@ -57,6 +60,8 @@ export class Interface {
   private holdButton = el('hold-toggle')
   private mapButton = el('map-toggle')
   private journalButton = el<HTMLButtonElement>('journal-toggle')
+  private tutorialButton = el<HTMLButtonElement>('tutorial-toggle')
+  private artifactStockButton = el<HTMLButtonElement>('artifact-stock')
   private chart: SeaChart
   private steering = el('touch-steer')
   private tension: { target: HTMLElement; pointer: HTMLElement; progress: HTMLElement; words: HTMLElement } | undefined
@@ -73,6 +78,8 @@ export class Interface {
     this.chart = new SeaChart(() => this.headHome(), () => this.closeChart())
     this.mapButton.addEventListener('click', () => this.toggleChart())
     this.journalButton.addEventListener('click', () => this.open(this.panel === 'journal' ? undefined : 'journal'))
+    this.tutorialButton.addEventListener('click', () => this.open(this.panel === 'tutorial' ? undefined : 'tutorial'))
+    this.artifactStockButton.addEventListener('click', () => this.open(this.panel === 'shop' ? undefined : 'shop'))
     this.holdButton.addEventListener('click', () => this.toggleHold())
     window.addEventListener('keydown', this.keyDown)
     window.addEventListener('keyup', e => this.keys.delete(e.code))
@@ -259,6 +266,21 @@ export class Interface {
     this.refresh()
   }
 
+  private repair() {
+    if (!this.night.repair()) { this.message('Недостаточно монет для ремонта.'); return }
+    this.save()
+    this.message('Лодка отремонтирована. Корпус восстановлен до 100%.')
+    this.refresh()
+  }
+
+  private sellArtifact(id: string) {
+    const price = cargoPrice(('artifact:' + id) as CargoKind)
+    if (!this.night.sellArtifact(id)) return
+    this.save()
+    this.message('Продан артефакт. +' + price + ' монет.')
+    this.refresh()
+  }
+
   private deliver() {
     if (!this.night.deliver()) return
     this.save()
@@ -274,7 +296,7 @@ export class Interface {
     }
     const signature = [n.phase, n.order, n.nearDock && n.phase === 'sailing', n.pending,
       n.light <= 12, n.hold.length, n.landed.join(','), n.money, n.message, this.panel,
-      this.headingHome, n.discoveries.length].join('|')
+      this.headingHome, n.discoveries.length, n.artifacts.length, n.artifactStock.length, n.hull].join('|')
     if (signature === this.stateSignature) return
     this.stateSignature = signature
 
@@ -294,7 +316,10 @@ export class Interface {
     this.holdButton.setAttribute('aria-pressed', String(this.panel === 'hold' || n.phase === 'cargo'))
     this.mapButton.hidden = n.phase !== 'village' && n.phase !== 'sailing'
     this.journalButton.hidden = n.phase === 'intro' || n.phase === 'lost'
+    this.tutorialButton.hidden = n.phase === 'lost'
+    this.artifactStockButton.hidden = n.phase !== 'village' || n.artifactStock.length === 0
     el('journal-count').textContent = String(n.discoveries.length)
+    el('artifact-count').textContent = String(n.artifactStock.length)
     el('hold-count').textContent = String(n.hold.length)
     el('balance').hidden = n.phase !== 'village'
     el('balance-value').textContent = String(n.money)
@@ -304,8 +329,11 @@ export class Interface {
 
   tick() {
     const n = this.night
-    if (n.discoveries.length !== this.savedDiscoveries) {
+    if (n.discoveries.length !== this.savedDiscoveries || n.artifacts.length !== this.savedArtifacts || n.artifactStock.length !== this.savedArtifactStock || n.hull !== this.savedHull) {
       this.savedDiscoveries = n.discoveries.length
+      this.savedArtifacts = n.artifacts.length
+      this.savedArtifactStock = n.artifactStock.length
+      this.savedHull = n.hull
       this.save()
     }
     this.refresh()
@@ -433,8 +461,9 @@ export class Interface {
     }
     return {
       title: 'Рыбацкая деревня',
-      text: n.message || (n.landed.length ? 'Улов можно продать в лавке. Мира ждёт у своего дома.' : 'Можно взять заказ на доске или сразу выйти на воду.'),
+      text: n.message || (n.landed.length || n.artifactStock.length ? 'Улов и артефакты можно продать в лавке. Корпус лодки: ' + Math.ceil(n.hull) + '%. Ремонт не автоматический.' : 'Можно взять заказ на доске или сразу выйти на воду.'),
       actions: [
+        ...(n.hull < n.maxHull ? [{ text: 'Ремонт лодки · ' + n.repairCost + ' монет', run: () => this.repair(), kind: 'primary' as const }] : []),
         { text: 'Отчалить', run: () => this.depart(), kind: 'primary' },
         { text: 'Объявления', run: () => this.open('board') },
         { text: 'Мира', run: () => this.open('mira') },
@@ -481,7 +510,7 @@ export class Interface {
     } else if (n.phase === 'village' && this.panel === 'shop') {
       this.addHeader('Прилавок', 'Покупатель платит монетами', true)
       const kinds = [...new Set(n.landed)]
-      if (!kinds.length) this.side.append(element('p', '', 'На берегу пока нет улова.'))
+      if (!kinds.length && !n.artifactStock.length) this.side.append(element('p', '', 'На берегу пока нет улова или артефактов.'))
       for (const kind of kinds) {
         const count = n.landed.filter(fish => fish === kind).length
         const reserved = kind === 'cod' && count > 0 && n.order === 'accepted'
@@ -490,12 +519,19 @@ export class Interface {
         this.side.append(this.notice(FISH[kind].name + ' ×' + count, text, sellable ? '' : '—',
           sellable ? { text: 'Продать · ' + FISH[kind].price, run: () => this.sell(kind), kind: 'primary' } : undefined))
       }
+      for (const id of n.artifactStock) {
+        const item = DISCOVERIES.find(entry => entry.id === id)
+        if (item) this.side.append(this.notice(item.title, 'Уникальный артефакт', '', { text: 'Продать · ' + cargoPrice(('artifact:' + id) as CargoKind), run: () => this.sellArtifact(id), kind: 'primary' }))
+      }
     } else if (n.phase === 'village' && this.panel === 'board') {
       this.addHeader('Объявления жителей', '', true)
       const status = n.order === 'available' ? '12 монет' : n.order === 'accepted' ? 'Принят' : 'Выполнен'
       this.side.append(this.notice('Треска к утру', 'Мира · принести одну треску', status))
     } else if (this.panel === 'journal') {
       this.renderJournal()
+    } else if (this.panel === 'tutorial') {
+      this.addHeader('Обучение', 'Краткая памятка', true)
+      for (const line of ['WASD или стрелки — управление лодкой', 'Пробел — забросить удочку / подсечь', 'Во время вываживания удерживай пробел и отпускай его, чтобы держать маркер в зелёной зоне', 'I — открыть трюм; M — карту; E — действие рядом с причалом', 'Записки автоматически попадают в архив. Артефакты занимают 1 ячейку трюма и продаются в деревне.', 'Повреждённую лодку нужно ремонтировать вручную за монеты перед следующей вылазкой.']) this.side.append(element('p', '', line))
     } else if (n.phase === 'village' && this.panel === 'mira') {
       this.addHeader('Треска к утру', '', true)
       const hasCod = n.landed.includes('cod')
@@ -508,10 +544,10 @@ export class Interface {
 
   private renderJournal() {
     const found = new Set(this.night.discoveries)
-    this.addHeader('Архив находок', `Собрано: ${found.size} / ${DISCOVERIES.length}`, true)
-    const entries = DISCOVERIES.filter(item => found.has(item.id))
+    const entries = DISCOVERIES.filter(item => item.kind === 'letter' && found.has(item.id))
+    this.addHeader('Архив записок', `Записок: ${entries.length}`, true)
     if (!entries.length) {
-      this.side.append(element('p', '', 'Пока пусто. Ищи мерцающие огоньки на воде — они отмечают предметы, которые можно поднять на борт.'))
+      this.side.append(element('p', '', 'Пока пусто. Записки автоматически попадают сюда, когда лодка проходит рядом с ними.'))
       return
     }
     for (const item of entries) {
@@ -526,8 +562,8 @@ export class Interface {
   private renderHold() {
     const n = this.night
     const pending = n.pending
-    const rare = pending !== undefined && FISH[pending].difficulty === 'legendary'
-    const caption = pending ? FISH[pending].name + ' · ' + FISH[pending].width + ' × ' + FISH[pending].height : 'Рыбы на борту: ' + n.hold.length
+    const rare = pending !== undefined && !pending.startsWith('artifact:') && FISH[pending as FishKind].difficulty === 'legendary'
+    const caption = pending ? FISH[pending].name + ' · ' + FISH[pending].width + ' × ' + FISH[pending].height : 'Предметов в трюме: ' + n.hold.length
     this.addHeader('Трюм', rare ? caption + ' · Легендарная рыба' : caption, !pending, rare)
     const grid = element('div', 'grid')
     const recommended = pending && firstFit(n.hold, pending)
@@ -546,9 +582,12 @@ export class Interface {
       }
     }
     for (const fish of n.hold) {
-      const piece = element('div', 'fish-item' + (FISH[fish.kind].difficulty === 'legendary' ? ' legendary' : ''))
-      piece.title = FISH[fish.kind].name
-      piece.innerHTML = icon(fishGlyphs[fish.kind], 26)
+      const artifact = fish.kind.startsWith('artifact:')
+      const fishKind = fish.kind as FishKind
+      const piece = element('div', 'fish-item' + (artifact ? ' artifact-item' : !artifact && FISH[fishKind].difficulty === 'legendary' ? ' legendary' : ''))
+      piece.title = cargoName(fish.kind)
+      piece.textContent = artifact ? '✧' : ''
+      if (!artifact) piece.innerHTML = icon(fishGlyphs[fishKind], 26)
       this.placeGridItem(piece, fish.kind, fish.x, fish.y)
       grid.append(piece)
     }
@@ -565,8 +604,9 @@ export class Interface {
     if (recommended) this.side.append(element('p', 'grid-help', 'Нажми на подсвеченные ячейки.'))
   }
 
-  private placeGridItem(node: HTMLElement, kind: FishKind, x: number, y: number) {
-    node.style.gridArea = (y + 1) + ' / ' + (x + 1) + ' / span ' + FISH[kind].height + ' / span ' + FISH[kind].width
+  private placeGridItem(node: HTMLElement, kind: CargoKind, x: number, y: number) {
+    const size = cargoSize(kind)
+    node.style.gridArea = (y + 1) + ' / ' + (x + 1) + ' / span ' + size.height + ' / span ' + size.width
   }
 
   private renderFight() {

@@ -22,7 +22,9 @@ export const FISH = {
 export type FishKind = keyof typeof FISH
 export type Phase = 'intro' | 'village' | 'sailing' | 'casting' | 'bite' | 'reeling' | 'cargo' | 'lost'
 export type Order = 'available' | 'accepted' | 'complete'
-export type Fish = { kind: FishKind; x: number; y: number }
+export type ArtifactKind = `artifact:${string}`
+export type CargoKind = FishKind | ArtifactKind
+export type Fish = { kind: CargoKind; x: number; y: number }
 export type Point = { x: number; y: number }
 export type FishingGround = Point & {
   id: string
@@ -105,18 +107,32 @@ function fishingTarget(boat: Point & { angle: number }, range: number): Point {
   return Math.hypot(forward.x - boat.x, forward.y - boat.y) >= range * .45 ? forward : positionAt(boat.angle + Math.PI)
 }
 
-export function canPlace(items: Fish[], kind: FishKind, x: number, y: number) {
-  const { width, height } = FISH[kind]
+export function cargoSize(kind: CargoKind) {
+  return kind.startsWith('artifact:') ? { width: 1, height: 1 } : FISH[kind as FishKind]
+}
+
+export function cargoName(kind: CargoKind) {
+  if (kind.startsWith('artifact:')) return DISCOVERIES.find(item => item.id === kind.slice(9))?.title ?? 'Артефакт'
+  return FISH[kind as FishKind].name
+}
+
+export function cargoPrice(kind: CargoKind) {
+  if (kind.startsWith('artifact:')) return 35 + (DISCOVERIES.findIndex(item => item.id === kind.slice(9)) % 5) * 15
+  return FISH[kind as FishKind].price
+}
+
+export function canPlace(items: Fish[], kind: CargoKind, x: number, y: number) {
+  const { width, height } = cargoSize(kind)
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||
     x + width > HOLD_COLS || y + height > HOLD_ROWS) return false
   return items.every(item => {
-    const other = FISH[item.kind]
+    const other = cargoSize(item.kind)
     return x + width <= item.x || x >= item.x + other.width ||
       y + height <= item.y || y >= item.y + other.height
   })
 }
 
-export function firstFit(items: Fish[], kind: FishKind): Point | undefined {
+export function firstFit(items: Fish[], kind: CargoKind): Point | undefined {
   for (let y = 0; y < HOLD_ROWS; y++) {
     for (let x = 0; x < HOLD_COLS; x++) {
       if (canPlace(items, kind, x, y)) return { x, y }
@@ -134,9 +150,12 @@ export function readProgress(storage: Pick<Storage, 'getItem'>) {
       ? value.landed.filter((kind: unknown) => typeof kind === 'string' && Object.hasOwn(FISH, kind))
       : []
     const discoveries: string[] = Array.isArray(value.discoveries) ? value.discoveries.filter((id: unknown) => typeof id === 'string' && DISCOVERIES.some(item => item.id === id)) : []
-    return { order, money, landed, discoveries }
+    const artifacts: string[] = Array.isArray(value.artifacts) ? value.artifacts.filter((id: unknown) => typeof id === 'string' && DISCOVERIES.some(item => item.id === id && item.kind !== 'letter')).slice(0, 12) : []
+    const artifactStock: string[] = Array.isArray(value.artifactStock) ? value.artifactStock.filter((id: unknown) => typeof id === 'string' && artifacts.includes(id)) : []
+    const hull = typeof value.hull === 'number' && Number.isFinite(value.hull) ? Math.max(0, Math.min(100, value.hull)) : 100
+    return { order, money, landed, discoveries, artifacts, artifactStock, hull }
   } catch {
-    return { order: 'available' as const, money: 0, landed: [] as FishKind[], discoveries: [] as string[] }
+    return { order: 'available' as const, money: 0, landed: [] as FishKind[], discoveries: [] as string[], artifacts: [] as string[], artifactStock: [] as string[], hull: 100 }
   }
 }
 
@@ -158,10 +177,12 @@ export class Night {
   progress = 0
   slack = 0
   message = ''
-  hull = 100
   readonly maxHull = 100
   lostBy: 'light' | 'hull' = 'light'
   discoveries: string[] = []
+  artifacts: string[] = []
+  artifactStock: string[] = []
+  hull = 100
   lastDiscovery: Discovery | undefined
   private hazardCooldown = 0
   private readonly random: () => number
@@ -192,7 +213,6 @@ export class Night {
     if (this.phase !== 'village' && this.phase !== 'lost') return false
     this.boat = { x: DOCK.x + 32, y: DOCK.y + 25, vx: 0, vy: 0, angle: 1.38 }
     this.light = LIGHT_SECONDS
-    this.hull = this.maxHull
     this.lostBy = 'light'
     this.lastDiscovery = undefined
     this.hazardCooldown = 0
@@ -216,7 +236,10 @@ export class Night {
   dock() {
     if (this.phase !== 'sailing' || !this.nearDock) return false
     // Previous unsold catch can stay ashore between outings.
-    this.landed.push(...this.hold.map(item => item.kind))
+    this.landed.push(...this.hold.filter(item => !item.kind.startsWith('artifact:')).map(item => item.kind as FishKind))
+    const recoveredArtifacts = this.hold.filter(item => item.kind.startsWith('artifact:')).map(item => item.kind.slice(9))
+    this.artifacts.push(...recoveredArtifacts.filter(id => !this.artifacts.includes(id)))
+    this.artifactStock.push(...recoveredArtifacts)
     this.hold = []
     this.boat = { x: DOCK.x, y: DOCK.y + 10, vx: 0, vy: 0, angle: 1.4 }
     this.phase = 'village'
@@ -270,6 +293,21 @@ export class Night {
     const index = this.landed.lastIndexOf(kind)
     this.landed.splice(index, 1)
     this.money += FISH[kind].price
+    return true
+  }
+
+  sellArtifact(id: string) {
+    if (this.phase !== 'village' || !this.artifactStock.includes(id)) return false
+    this.artifactStock = this.artifactStock.filter(item => item !== id)
+    this.money += cargoPrice(`artifact:${id}`)
+    return true
+  }
+
+  get repairCost() { return Math.ceil((this.maxHull - this.hull) * .6) }
+  repair() {
+    if (this.phase !== 'village' || this.hull >= this.maxHull || this.money < this.repairCost) return false
+    this.money -= this.repairCost
+    this.hull = this.maxHull
     return true
   }
 
@@ -351,11 +389,22 @@ export class Night {
 
   private checkWorldEvents() {
     const b = this.boat
-    const find = DISCOVERIES.find(item => !this.discoveries.includes(item.id) && Math.hypot(item.x - b.x, item.y - b.y) < 76)
+    const find = DISCOVERIES.find(item => (item.kind === 'letter' ? !this.discoveries.includes(item.id) : !this.artifacts.includes(item.id) && !this.hold.some(cargo => cargo.kind === `artifact:${item.id}`)) && Math.hypot(item.x - b.x, item.y - b.y) < 76)
     if (find) {
-      this.discoveries.push(find.id)
-      this.lastDiscovery = find
-      this.message = `Найдено: ${find.title}. ${find.lore}`
+      if (find.kind === 'letter') {
+        this.discoveries.push(find.id)
+        this.lastDiscovery = find
+        this.message = `Записка отправлена в архив: ${find.title}.`
+      } else if (this.artifacts.length + this.hold.filter(item => item.kind.startsWith('artifact:')).length < 12 && firstFit(this.hold, `artifact:${find.id}`)) {
+        this.pending = undefined
+        this.hold.push({ kind: `artifact:${find.id}`, ...firstFit(this.hold, `artifact:${find.id}`)! })
+        this.lastDiscovery = find
+        this.message = `Артефакт в трюме: ${find.title}. ${find.lore}`
+      } else if (this.artifacts.length + this.hold.filter(item => item.kind.startsWith('artifact:')).length >= 12) {
+        this.message = 'Все 12 артефактов этого мира уже найдены.'
+      } else {
+        this.message = 'В трюме нет свободной ячейки для артефакта.'
+      }
     }
     if (this.hazardCooldown > 0) return
     const hazard = HAZARDS.find(item => Math.hypot(item.x - b.x, item.y - b.y) < item.radius + 22)

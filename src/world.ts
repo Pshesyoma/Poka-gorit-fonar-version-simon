@@ -37,8 +37,25 @@ const lore = [
   ['letter', 'Записка картографа', '«Береговая линия меняется между приливами. Думаю, остров не движется — это мы медленно забываем его форму».'],
   ['relic', 'Серебряная печать ордена', 'Знак братства, поклонявшегося спящему под толщей воды. Внутри печати слышен слабый стук.'],
 ] as const
+
+const artifactLore = [
+  ['relic', 'Кость святого Эльма', 'Пористая кость покрыта солью, но внутри неё слышен тихий гул, похожий на далёкий прибой.'],
+  ['salvage', 'Компас экспедиции «Астерион»', 'Стрелка указывает не на север, а на точку под самым глубоким участком моря.'],
+  ['relic', 'Осколок чёрного идола', 'На обсидиане вырезан город с башнями, уходящими ниже линии морского дна.'],
+  ['salvage', 'Медный водолазный жетон', 'На жетоне выбито имя человека, пропавшего за сорок лет до основания деревни.'],
+  ['relic', 'Глаз глубин', 'Мутная линза с вертикальным зрачком. Через неё берег кажется далёким даже рядом с ним.'],
+  ['salvage', 'Серебряный ключ от каюты', 'Ключ покрыт ракушками, хотя его бороздки остаются тёплыми на ощупь.'],
+  ['relic', 'Печать утонувшего ордена', 'Внутри серебряной печати слышен слабый стук, будто кто-то просится наружу.'],
+  ['salvage', 'Карманные часы капитана', 'Стрелки движутся назад и останавливаются каждый раз, когда на небе гаснет звезда.'],
+  ['relic', 'Фрагмент звёздного камня', 'Камень не отражает свет фонаря, но отбрасывает тень в противоположную сторону.'],
+  ['salvage', 'Банка с последним сообщением', 'Записка внутри заканчивается словами: «Лестница продолжается. Дна нет».'],
+  ['relic', 'Маска без лица', 'На внутренней стороне маски проступают черты того, кто смотрит на неё слишком долго.'],
+  ['salvage', 'Колокол с затонувшего судна', 'Маленький колокол звучит только под водой, хотя внутри него нет языка.'],
+  ] as const
+
 const hazards: Hazard[] = []
 const discoveries: Discovery[] = []
+let artifactIndex = 0
 for (let row = 1; row < Math.ceil(WORLD.height / CELL); row++) {
   for (let col = 0; col < Math.ceil(WORLD.width / CELL); col++) {
     const x = Math.min(WORLD.width - 80, col * CELL + 70 + hash(col, row, 1) * (CELL - 140))
@@ -51,13 +68,14 @@ for (let row = 1; row < Math.ceil(WORLD.height / CELL); row++) {
     }
     const findChance = zone.zone === 'safe' ? zone.collectionChance : zone.rareChance
     if (hash(col, row, 5) < findChance) {
-      const entry = lore[Math.floor(hash(col, row, 6) * lore.length)]
+      const sampled = lore[Math.floor(hash(col, row, 6) * lore.length)]
+      const entry = sampled[0] === 'letter' ? sampled : artifactLore[artifactIndex++ % artifactLore.length]
       discoveries.push({ id: `d-${col}-${row}`, x: x + 80, y: y + 65, kind: entry[0], title: entry[1], lore: entry[2], rare: zone.zone !== 'safe' })
     }
   }
 }
 export const HAZARDS = hazards
-export const DISCOVERIES = discoveries
+export const DISCOVERIES = discoveries.filter((item, index) => item.kind === 'letter' || discoveries.slice(0, index + 1).filter(entry => entry.kind !== 'letter').length <= 12)
 export function nearbyHazards(point: Point, radius: number) {
   return HAZARDS.filter(item => Math.hypot(item.x - point.x, item.y - point.y) < radius + item.radius + 100)
 }

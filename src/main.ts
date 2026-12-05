@@ -15,9 +15,9 @@ try {
 }
 
 const ui = new Interface(night, () => {
-  const { order, money, landed, discoveries } = night
+  const { order, money, landed, discoveries, artifacts, artifactStock, hull } = night
   try {
-    window.localStorage.setItem('lantern-night-v1', JSON.stringify({ order, money, landed, discoveries }))
+    window.localStorage.setItem('lantern-night-v1', JSON.stringify({ order, money, landed, discoveries, artifacts, artifactStock, hull }))
   } catch {
     // Progress can still be used throughout the current page session.
   }
@@ -34,6 +34,8 @@ class Water extends Phaser.Scene {
   private visibility = new LanternVisibility()
   private timePassed = 0
   private wasHidden = false
+  private flickerTimer = 19 + Math.random() * 11
+  private flickerRemaining = 0
 
   constructor() {
     super('water')
@@ -95,6 +97,12 @@ class Water extends Phaser.Scene {
     const dt = this.wasHidden ? 0 : Math.min(delta / 1000, .12)
     this.wasHidden = false
     this.timePassed += dt
+    this.flickerTimer -= dt
+    if (this.flickerTimer <= 0 && this.flickerRemaining <= 0) {
+      this.flickerRemaining = .07 + Math.random() * .11
+      this.flickerTimer = 19 + Math.random() * 11
+    }
+    this.flickerRemaining = Math.max(0, this.flickerRemaining - dt)
     const { horizontal, vertical, held } = ui.motion()
     night.update(dt, horizontal, vertical, held)
     this.draw(dt)
@@ -120,7 +128,7 @@ class Water extends Phaser.Scene {
     const bowY = boat.y + forwardY * 18
     this.boat.setPosition(boat.x, boat.y + bob).setRotation(boat.angle)
     const level = onLand ? .8 : night.light / LIGHT_SECONDS
-    const flicker = night.light <= 12 ? .61 + Math.sin(this.timePassed * 22) * .16 : .94
+    const flicker = this.flickerRemaining > 0 ? .08 : night.light <= 12 ? .61 + Math.sin(this.timePassed * 22) * .16 : .94
     this.glow.setVisible(phase !== 'lost').setPosition(bowX, bowY + bob)
       .setScale(.34 + .54 * level).setAlpha((.37 + .53 * level) * flicker)
     const halfWidth = camera.width / 2
@@ -182,7 +190,7 @@ class Water extends Phaser.Scene {
       }
     }
     for (const item of DISCOVERIES) {
-      if (night.discoveries.includes(item.id) || Math.hypot(item.x-b.x,item.y-b.y)>620) continue
+      if ((item.kind === 'letter' ? night.discoveries.includes(item.id) : night.artifacts.includes(item.id) || night.hold.some(cargo => cargo.kind === `artifact:${item.id}`)) || Math.hypot(item.x-b.x,item.y-b.y)>620) continue
       g.fillStyle(item.rare ? 0xc49b65 : 0x9eb7a7, .7)
       g.fillCircle(item.x,item.y, item.rare ? 8 : 6)
       g.lineStyle(1.5,item.rare ? 0xe7c98a : 0xc3d2c2,.72)

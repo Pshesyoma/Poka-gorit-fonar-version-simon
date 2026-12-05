@@ -176,8 +176,8 @@ test('cargo rejects overlap and fish that would hang outside the hold', () => {
 
 test('storage restores original and legendary fish from the same save', () => {
   const saved = readProgress({ getItem: () => '{"order":"accepted","money":7,"landed":["cod","angler","ghostEel","junk","__proto__"]}' })
-  assert.deepEqual(saved, { order: 'accepted', money: 7, landed: ['cod', 'angler', 'ghostEel'], discoveries: [] })
-  assert.deepEqual(readProgress({ getItem: () => 'bad' }), { order: 'available', money: 0, landed: [], discoveries: [] })
+  assert.deepEqual(saved, { order: 'accepted', money: 7, landed: ['cod', 'angler', 'ghostEel'], discoveries: [], artifacts: [], artifactStock: [], hull: 100 })
+  assert.deepEqual(readProgress({ getItem: () => 'bad' }), { order: 'available', money: 0, landed: [], discoveries: [], artifacts: [], artifactStock: [], hull: 100 })
 })
 
 test('hidden sea zoning increases danger and rare-find rates offshore', async () => {
@@ -201,4 +201,28 @@ test('colliding with a hazard damages the hull and can sink the boat', async () 
   night.update(1 / 60, 0, 0, false)
   assert.equal(night.phase, 'lost')
   assert.equal(night.lostBy, 'hull')
+})
+
+
+test('boat damage persists at the dock and repair is manual and paid', () => {
+  const night = newVoyage()
+  night.hull = 70
+  Object.assign(night.boat, DOCK)
+  assert.equal(night.dock(), true)
+  assert.equal(night.hull, 70)
+  night.money = 17
+  assert.equal(night.repair(), false)
+  night.money = 18
+  assert.equal(night.repair(), true)
+  assert.equal(night.hull, 100)
+  assert.equal(night.money, 0)
+})
+
+test('cargo artifacts occupy one cell and the world offers at most twelve unique artifacts', async () => {
+  const { cargoSize } = await import('../src/game.ts')
+  const { DISCOVERIES } = await import('../src/world.ts')
+  const artifacts = DISCOVERIES.filter(item => item.kind !== 'letter')
+  assert.equal(artifacts.length, 12)
+  assert.equal(new Set(artifacts.map(item => item.id)).size, 12)
+  assert.deepEqual(cargoSize('artifact:' + artifacts[0].id), { width: 1, height: 1 })
 })
