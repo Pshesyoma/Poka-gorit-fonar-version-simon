@@ -132,6 +132,47 @@ function seededRandom(seed: number) {
   }
 }
 
+
+function smoothStep(value: number) {
+  const t = Math.max(0, Math.min(1, value))
+  return t * t * (3 - 2 * t)
+}
+
+/** Soft depth bands: color and wave texture change gradually, never at a hard border. */
+function paintSeaZones(ctx: CanvasRenderingContext2D, tile: TerrainTile) {
+  // Avoid rectangular tile fills: zone identity is carried by continuous, coast-following wave strokes.
+  const step = 76
+  for (let x = Math.floor(tile.x / step) * step; x < tile.x + tile.width + step; x += step) {
+    const shore = coastAt(x + step / 2)
+    for (let y = Math.ceil(Math.max(tile.y, shore + 90) / step) * step; y < tile.y + tile.height; y += step) {
+      const distance = y - shore
+      const open = smoothStep((distance - 1450) / 1100)
+      const far = smoothStep((distance - 3550) / 1250)
+      const openAlpha = open * (1 - far)
+      const farAlpha = far
+      const phase = Math.sin((x * .0017) + (y * .0009))
+      const irregular = Math.sin((x + y * .37) / (farAlpha > .2 ? 88 : 124)) * 5
+      if (openAlpha > .06 || farAlpha > .06) {
+        ctx.beginPath()
+        ctx.moveTo(x - 24, y + 22 + irregular)
+        ctx.bezierCurveTo(x + 2, y + 9 + phase * 4, x + 40, y + 36 - irregular, x + 88, y + 18 + phase * 5)
+        ctx.strokeStyle = farAlpha > .12
+          ? `rgba(143, 164, 183, ${.23 * farAlpha})`
+          : `rgba(157, 202, 190, ${.16 * openAlpha})`
+        ctx.lineWidth = farAlpha > .12 ? 1.8 : 1.2
+        ctx.stroke()
+      }
+      if (farAlpha > .12) {
+        ctx.beginPath()
+        ctx.arc(x + 28, y + 30, 12 + 5 * phase, .15, Math.PI * 1.45)
+        ctx.strokeStyle = `rgba(93, 120, 151, ${.14 * farAlpha})`
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+      }
+    }
+  }
+}
+
 function paintWaterDetails(ctx: CanvasRenderingContext2D, tile: TerrainTile) {
   const size = 192
   // Detail belongs to world cells so the same wave is drawn across tile edges.
@@ -178,6 +219,7 @@ export function paintWorld(tile: TerrainTile) {
   water.addColorStop(1, '#0b1726')
   ctx.fillStyle = water
   ctx.fillRect(tile.x, tile.y, tile.width, tile.height)
+  paintSeaZones(ctx, tile)
 
   const inside = (x: number, y: number, margin: number) => x > tile.x - margin && x < tile.x + tile.width + margin &&
     y > tile.y - margin && y < tile.y + tile.height + margin

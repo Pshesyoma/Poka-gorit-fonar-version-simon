@@ -14,7 +14,7 @@
             <path d="M12 11h12M14 11l-4 7v10h16V18l-4-7M10 21h16m-8 0v7m-3-17V7h6v4m-12 20h18M3 19h3m24 0h3M6 8l3 3m18 0 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
-        <div><h1>Пока горит фонарь</h1><p>Ночная вылазка</p></div>
+        <div class="masthead-copy"><h1>Пока горит фонарь</h1><p>Ночная вылазка</p><button type="button" class="chip hold-button tutorial-under-title" id="tutorial-toggle">Обучение</button></div>
       </header>
       <section class="viewport" id="viewport" aria-label="Игровая карта">
         <div id="bay" aria-hidden="true"></div>
@@ -55,11 +55,10 @@
               <div class="light-track"><div id="light-level"></div></div>
             </div>
             <div class="chip hull-chip" id="hull-chip" hidden><span>Корпус</span><strong id="hull-value">100%</strong><div class="hull-track"><div id="hull-level"></div></div></div>
-            <span class="chip balance" id="balance" hidden><span id="coin-icon"></span><strong id="balance-value">0</strong></span>
             <button type="button" class="chip hold-button" id="hold-toggle" hidden><span id="hold-icon"></span>Трюм <strong id="hold-count">0</strong></button>
             <button type="button" class="chip hold-button" id="journal-toggle" hidden>Архив <strong id="journal-count">0</strong></button>
+            <span class="chip balance" id="balance" hidden><span id="coin-icon"></span><strong id="balance-value">0</strong></span>
             <button type="button" class="chip hold-button" id="artifact-stock" hidden>Артефакты <strong id="artifact-count">0</strong></button>
-            <button type="button" class="chip hold-button" id="tutorial-toggle">Обучение</button>
             <button type="button" class="chip hold-button" id="map-toggle" aria-haspopup="dialog" aria-controls="chart" aria-expanded="false" hidden><span id="map-icon"></span>Карта</button>
           </div>
         </div>
@@ -103,7 +102,17 @@
               <span id="chart-boat" class="chart-boat" aria-label="Лодка" title="Лодка"></span>
             </div>
             <div class="chart-list">
-              <p>Забрасывать удочку можно везде. Где на воде чаще видны всплески, там рыба клюёт охотнее.</p>
+              <p>Карта открывается по мере исследования. Значки появляются только после обнаружения.</p>
+              <ul class="chart-legend">
+                <li><i class="legend-symbol danger">▲</i> Опасная зона: скалы</li>
+                <li><i class="legend-symbol danger">⚓</i> Обломки корабля</li>
+                <li><i class="legend-symbol danger">≋</i> Опасные волны</li>
+                <li><i class="legend-symbol danger">◉</i> Чудовище</li>
+                <li><i class="legend-symbol fishing">⌁</i> Место ловли рыбы</li>
+                <li><i class="legend-zone safe"></i> Мелководье</li>
+                <li><i class="legend-zone open"></i> Открытые воды</li>
+                <li><i class="legend-zone far"></i> Дальние воды</li>
+              </ul>
               <button type="button" id="chart-dock" class="action chart-dock">Курс к причалу</button>
             </div>
           </div>

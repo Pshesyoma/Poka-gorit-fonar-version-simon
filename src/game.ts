@@ -171,6 +171,7 @@ export class Night {
   castTarget: Point | undefined
   hookedFish: FishKind | undefined
   pending: FishKind | undefined
+  pendingArtifact: string | undefined
   marker = .5
   target = .5
   velocity = 0
@@ -220,6 +221,7 @@ export class Night {
     this.hookedFish = undefined
     this.hold = []
     this.pending = undefined
+    this.pendingArtifact = undefined
     this.message = ''
     this.phase = 'sailing'
     return true
@@ -273,6 +275,15 @@ export class Night {
     return true
   }
 
+  stowArtifact(x: number, y: number) {
+    if (this.phase !== 'sailing' || !this.pendingArtifact || !canPlace(this.hold, `artifact:${this.pendingArtifact}`, x, y)) return false
+    const id = this.pendingArtifact
+    this.hold.push({ kind: `artifact:${id}`, x, y })
+    this.pendingArtifact = undefined
+    this.message = 'Артефакт помещён в трюм.'
+    return true
+  }
+
   stow(x: number, y: number) {
     if (this.phase !== 'cargo' || !this.pending || !canPlace(this.hold, this.pending, x, y)) return false
     this.hold.push({ kind: this.pending, x, y })
@@ -283,6 +294,14 @@ export class Night {
   discard() {
     if (this.phase !== 'cargo') return false
     this.finishCatch('Рыба отпущена.')
+    return true
+  }
+
+  discardHoldItem(index: number) {
+    if (!this.atSea || !Number.isInteger(index) || index < 0 || index >= this.hold.length) return false
+    if (this.hold[index].kind.startsWith('artifact:')) return false
+    this.hold.splice(index, 1)
+    this.message = 'Рыба отпущена. В трюме освободилось место.'
     return true
   }
 
@@ -368,6 +387,7 @@ export class Night {
     this.hookedFish = undefined
     this.castTarget = undefined
     this.pending = undefined
+    this.pendingArtifact = undefined
     this.phase = 'sailing'
     this.message = message
   }
@@ -395,11 +415,17 @@ export class Night {
         this.discoveries.push(find.id)
         this.lastDiscovery = find
         this.message = `Записка отправлена в архив: ${find.title}.`
-      } else if (this.artifacts.length + this.hold.filter(item => item.kind.startsWith('artifact:')).length < 12 && firstFit(this.hold, `artifact:${find.id}`)) {
-        this.pending = undefined
-        this.hold.push({ kind: `artifact:${find.id}`, ...firstFit(this.hold, `artifact:${find.id}`)! })
+      } else if (this.artifacts.length + this.hold.filter(item => item.kind.startsWith('artifact:')).length < 12) {
+        const slot = firstFit(this.hold, `artifact:${find.id}`)
         this.lastDiscovery = find
-        this.message = `Артефакт в трюме: ${find.title}. ${find.lore}`
+        if (slot) {
+          this.pending = undefined
+          this.hold.push({ kind: `artifact:${find.id}`, ...slot })
+          this.message = `Артефакт в трюме: ${find.title}. ${find.lore}`
+        } else {
+          this.pendingArtifact = find.id
+          this.message = `Найден артефакт «${find.title}», но трюм заполнен. Открой трюм, отпусти рыбу и забери находку.`
+        }
       } else if (this.artifacts.length + this.hold.filter(item => item.kind.startsWith('artifact:')).length >= 12) {
         this.message = 'Все 12 артефактов этого мира уже найдены.'
       } else {
@@ -420,6 +446,7 @@ export class Night {
         this.lostBy = 'hull'
         this.hold = []
         this.pending = undefined
+        this.pendingArtifact = undefined
         this.hookedFish = undefined
         this.castTarget = undefined
         b.vx = b.vy = 0

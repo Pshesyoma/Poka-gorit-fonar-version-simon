@@ -64,7 +64,7 @@ for (let row = 1; row < Math.ceil(WORLD.height / CELL); row++) {
     if (zone.hazardChance && hash(col, row, 3) < zone.hazardChance) {
       const kinds: HazardKind[] = ['rock', 'wreck', 'wave', 'monster']
       const kind = kinds[Math.floor(hash(col, row, 4) * kinds.length)]
-      hazards.push({ id: `h-${col}-${row}`, x, y, kind, radius: kind === 'wave' ? 112 : 76, damage: kind === 'monster' ? 28 : kind === 'wreck' ? 22 : 18 })
+      hazards.push({ id: `h-${col}-${row}`, x, y, kind, radius: kind === 'wave' ? 205 : kind === 'monster' ? 178 : kind === 'wreck' ? 164 : 152, damage: kind === 'monster' ? 28 : kind === 'wreck' ? 22 : 18 })
     }
     const findChance = zone.zone === 'safe' ? zone.collectionChance : zone.rareChance
     if (hash(col, row, 5) < findChance) {

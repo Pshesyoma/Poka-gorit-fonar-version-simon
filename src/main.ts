@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { boatTexture, lightTexture, paintWorld } from './art'
 import { HAZARDS, DISCOVERIES } from './world'
-import { FISH, FISHING_GROUNDS, lanternSight, LIGHT_SECONDS, Night, readProgress, TOP_SPEED, WORLD } from './game'
+import { FISH, FISHING_GROUNDS, lanternSight, LIGHT_SECONDS, Night, readProgress, TOP_SPEED, WORLD, coastAt } from './game'
 import { terrainRange, terrainTile } from './terrain'
 import { Interface } from './ui'
 import { LanternVisibility } from './visibility'
@@ -12,6 +12,11 @@ try {
   Object.assign(night, readProgress(window.localStorage))
 } catch {
   // The game still runs where the browser blocks persistent storage.
+}
+
+function smoothBand(value: number, center: number, width: number) {
+  const t = Math.max(0, Math.min(1, (value - (center - width / 2)) / width))
+  return t * t * (3 - 2 * t)
 }
 
 const ui = new Interface(night, () => {
@@ -36,6 +41,9 @@ class Water extends Phaser.Scene {
   private wasHidden = false
   private flickerTimer = 19 + Math.random() * 11
   private flickerRemaining = 0
+  private flickerElapsed = 0
+  private flickerDuration = .9
+  private flickerPulses = 3
 
   constructor() {
     super('water')
@@ -99,10 +107,17 @@ class Water extends Phaser.Scene {
     this.timePassed += dt
     this.flickerTimer -= dt
     if (this.flickerTimer <= 0 && this.flickerRemaining <= 0) {
-      this.flickerRemaining = .07 + Math.random() * .11
+      // A brief cluster of 2–3 soft dips, rather than one near-black blackout.
+      this.flickerDuration = .78 + Math.random() * .28
+      this.flickerRemaining = this.flickerDuration
+      this.flickerElapsed = 0
+      this.flickerPulses = 2 + Math.floor(Math.random() * 2)
       this.flickerTimer = 19 + Math.random() * 11
     }
-    this.flickerRemaining = Math.max(0, this.flickerRemaining - dt)
+    if (this.flickerRemaining > 0) {
+      this.flickerElapsed += dt
+      this.flickerRemaining = Math.max(0, this.flickerRemaining - dt)
+    }
     const { horizontal, vertical, held } = ui.motion()
     night.update(dt, horizontal, vertical, held)
     this.draw(dt)
@@ -128,7 +143,10 @@ class Water extends Phaser.Scene {
     const bowY = boat.y + forwardY * 18
     this.boat.setPosition(boat.x, boat.y + bob).setRotation(boat.angle)
     const level = onLand ? .8 : night.light / LIGHT_SECONDS
-    const flicker = this.flickerRemaining > 0 ? .08 : night.light <= 12 ? .61 + Math.sin(this.timePassed * 22) * .16 : .94
+    const flickerEnvelope = this.flickerRemaining > 0
+      ? Math.pow(Math.max(0, Math.sin((this.flickerElapsed / this.flickerDuration) * Math.PI * this.flickerPulses)), 2)
+      : 0
+    const flicker = (night.light <= 12 ? .61 + Math.sin(this.timePassed * 22) * .16 : .94) * (1 - .48 * flickerEnvelope)
     this.glow.setVisible(phase !== 'lost').setPosition(bowX, bowY + bob)
       .setScale(.34 + .54 * level).setAlpha((.37 + .53 * level) * flicker)
     const halfWidth = camera.width / 2
@@ -138,7 +156,10 @@ class Water extends Phaser.Scene {
     this.loadTerrain(camera, scrollX, scrollY)
     const screenX = halfWidth + (boat.x - scrollX - halfWidth) * camera.zoom
     const screenY = halfHeight + (boat.y + bob - scrollY - halfHeight) * camera.zoom
-    this.visibility.draw(camera.width, camera.height, screenX, screenY, boat.angle, camera.zoom, onLand ? undefined : night.light)
+    const coastDistance = boat.y - coastAt(boat.x)
+    const farBlend = smoothBand(coastDistance, 4100, 620)
+    const flickerLight = night.light * (1 - .24 * flickerEnvelope)
+    this.visibility.draw(camera.width, camera.height, screenX, screenY, boat.angle, camera.zoom, onLand ? undefined : flickerLight, farBlend)
 
     const g = this.ripples
     g.clear()
@@ -177,16 +198,16 @@ class Water extends Phaser.Scene {
       const color = item.kind === 'monster' ? 0x80506c : item.kind === 'wave' ? 0x8db6b4 : 0x9a8b76
       g.lineStyle(2, color, .62)
       if (item.kind === 'rock') {
-        g.fillStyle(0x39464a, .8); g.fillTriangle(item.x-34,item.y+20,item.x,item.y-34,item.x+38,item.y+20)
-        g.strokeTriangle(item.x-34,item.y+20,item.x,item.y-34,item.x+38,item.y+20)
+        g.fillStyle(0x39464a, .84); g.fillTriangle(item.x-58,item.y+34,item.x,item.y-58,item.x+62,item.y+34)
+        g.strokeTriangle(item.x-58,item.y+34,item.x,item.y-58,item.x+62,item.y+34)
       } else if (item.kind === 'wreck') {
-        g.lineBetween(item.x-38,item.y-18,item.x+34,item.y+24); g.lineBetween(item.x-26,item.y+28,item.x+22,item.y-30)
-        g.strokeCircle(item.x,item.y,43)
+        g.lineBetween(item.x-65,item.y-31,item.x+58,item.y+40); g.lineBetween(item.x-48,item.y+48,item.x+39,item.y-51)
+        g.strokeCircle(item.x,item.y,78)
       } else if (item.kind === 'wave') {
-        g.strokeEllipse(item.x,item.y,150,62); g.strokeEllipse(item.x,item.y,92,34)
+        g.strokeEllipse(item.x,item.y,330,142); g.strokeEllipse(item.x,item.y,220,88); g.strokeEllipse(item.x,item.y,120,48)
       } else {
-        g.strokeCircle(item.x,item.y,49); g.strokeEllipse(item.x,item.y,82,24)
-        g.lineBetween(item.x-25,item.y-10,item.x+25,item.y+10)
+        g.strokeCircle(item.x,item.y,82); g.strokeEllipse(item.x,item.y,142,46)
+        g.lineBetween(item.x-42,item.y-18,item.x+42,item.y+18)
       }
     }
     for (const item of DISCOVERIES) {

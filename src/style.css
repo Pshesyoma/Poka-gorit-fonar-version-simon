@@ -288,3 +288,51 @@ body { min-height: 100%; }
   .command { left: 8px; right: 8px; bottom: 8px; }
   .side { top: 105px; max-height: calc(100% - 235px); }
 }
+
+/* Updated exploration chart and compact vertical HUD. */
+.chart-water {
+  background-image: radial-gradient(ellipse at 30% 35%, #315c641b, transparent 62%),
+    repeating-linear-gradient(165deg, transparent 0 42px, #8fb7a00a 43px 44px, transparent 45px 82px);
+  background-size: auto, 100% 100%;
+}
+.chart-zone-open { fill: #4b91a0; opacity: .20; filter: blur(145px); }
+.chart-zone-far { fill: #111d45; opacity: .36; filter: blur(175px); }
+.chart-mark {
+  position: absolute; z-index: 4; display: grid; place-items: center;
+  width: 23px; height: 23px; transform: translate(-50%, -50%);
+  border: 1px solid #14242b; border-radius: 50%; font-size: 13px; font-weight: 800;
+  line-height: 1; text-shadow: 0 1px 2px #071017; pointer-events: none;
+  box-shadow: 0 1px 6px #0008;
+}
+.chart-mark.hazard { color: #ffd1b2; background: #713e43e8; border-color: #c47d70; }
+.chart-mark.fishing { color: #d7f0d9; background: #275b54e8; border-color: #83b9a2; }
+.chart-legend { list-style: none; display: grid; gap: 6px; padding: 9px 0 0; margin: 8px 0 0; border-top: 1px solid #52666a66; }
+.chart-legend li { display: flex; align-items: center; gap: 9px; color: #c4d1cb; font-size: 12px; }
+.legend-symbol { display: inline-grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; font-style: normal; font-size: 12px; }
+.legend-symbol.danger { color: #ffd1b2; background: #713e43; border: 1px solid #c47d70; }
+.legend-symbol.fishing { color: #d7f0d9; background: #275b54; border: 1px solid #83b9a2; }
+.legend-zone { display: inline-block; width: 21px; height: 9px; border-radius: 5px; }
+.legend-zone.safe { background: #315d55; }
+.legend-zone.open { background: #4b91a0; }
+.legend-zone.far { background: #26355c; }
+.masthead { pointer-events: auto; }
+.masthead-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.tutorial-under-title { min-height: 27px; padding: 4px 9px; font-size: 11px; }
+.hud { left: auto; right: 16px; top: 16px; }
+.hud-right { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 7px; }
+.hud-right > .chip, .hud-right > button { justify-content: flex-start; min-width: 150px; }
+.hud-right .light { width: 175px; }
+.hud-right .hull-chip { width: 175px; }
+@media (max-width: 660px) {
+  .masthead-copy { gap: 3px; }
+  .tutorial-under-title { min-height: 24px; font-size: 10px; }
+  .hud { top: 9px; right: 8px; left: auto; }
+  .hud-right { flex-direction: column; align-items: stretch; gap: 4px; }
+  .hud-right > .chip, .hud-right > button { min-width: 124px; }
+  .hud-right .light, .hud-right .hull-chip { width: 145px; }
+  .chart-body { grid-template-columns: minmax(0, 1fr) minmax(145px, 185px); grid-template-rows: minmax(0, 1fr); }
+  .chart-list li { font-size: 10px; }
+}
+.fish-item:not(:disabled) { cursor: pointer; }
+.fish-item:not(:disabled):hover { filter: brightness(1.24); outline: 1px solid #d5c28c; }
+.fish-item:disabled { cursor: default; }

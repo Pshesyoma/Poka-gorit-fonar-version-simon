@@ -294,7 +294,7 @@ export class Interface {
       this.panel = undefined
       if (this.chart.isOpen) this.closeChart(false)
     }
-    const signature = [n.phase, n.order, n.nearDock && n.phase === 'sailing', n.pending,
+    const signature = [n.phase, n.order, n.nearDock && n.phase === 'sailing', n.pending, n.pendingArtifact,
       n.light <= 12, n.hold.length, n.landed.join(','), n.money, n.message, this.panel,
       this.headingHome, n.discoveries.length, n.artifacts.length, n.artifactStock.length, n.hull].join('|')
     if (signature === this.stateSignature) return
@@ -358,7 +358,7 @@ export class Interface {
       el('destination').textContent = n.nearDock ? 'Можно швартоваться' : 'Причал · ≈ ' + n.eta + ' с'
     }
     if (n.atSea) this.chart.observe(n.boat)
-    if (this.chart.isOpen) this.chart.update(n.boat, this.headingHome, n.atSea)
+    this.chart.update(n.boat, this.headingHome, n.atSea)
     if (this.tension && n.hookedFish) {
       const half = FISH[n.hookedFish].tolerance / 2
       const top = Math.max(0, 1 - n.target - half)
@@ -562,46 +562,57 @@ export class Interface {
   private renderHold() {
     const n = this.night
     const pending = n.pending
-    const rare = pending !== undefined && !pending.startsWith('artifact:') && FISH[pending as FishKind].difficulty === 'legendary'
-    const caption = pending ? FISH[pending].name + ' · ' + FISH[pending].width + ' × ' + FISH[pending].height : 'Предметов в трюме: ' + n.hold.length
+    const pendingArtifact = n.pendingArtifact
+    const pendingKind = pendingArtifact ? ('artifact:' + pendingArtifact) as CargoKind : pending
+    const rare = pending !== undefined && FISH[pending].difficulty === 'legendary'
+    const caption = pendingArtifact ? (DISCOVERIES.find(item => item.id === pendingArtifact)?.title ?? 'Артефакт') + ' · 1 × 1' : pending ? FISH[pending].name + ' · ' + FISH[pending].width + ' × ' + FISH[pending].height : 'Предметов в трюме: ' + n.hold.length
     this.addHeader('Трюм', rare ? caption + ' · Легендарная рыба' : caption, !pending, rare)
     const grid = element('div', 'grid')
-    const recommended = pending && firstFit(n.hold, pending)
+    const recommended = pendingKind && firstFit(n.hold, pendingKind)
     for (let y = 0; y < HOLD_ROWS; y++) {
       for (let x = 0; x < HOLD_COLS; x++) {
-        const available = pending && canPlace(n.hold, pending, x, y)
+        const available = pendingKind && canPlace(n.hold, pendingKind, x, y)
         const preferred = recommended && recommended.x === x && recommended.y === y
         const cell = available && !preferred ? element('button', 'cell can-stow') : element('div', 'cell')
         cell.style.gridArea = (y + 1) + ' / ' + (x + 1)
         if (cell instanceof HTMLButtonElement) {
           cell.type = 'button'
-          cell.setAttribute('aria-label', 'Положить рыбу: ряд ' + (y + 1) + ', колонка ' + (x + 1))
-          cell.addEventListener('click', () => { n.stow(x, y); this.open() })
+          cell.setAttribute('aria-label', (pendingArtifact ? 'Положить артефакт' : 'Положить рыбу') + ': ряд ' + (y + 1) + ', колонка ' + (x + 1))
+          cell.addEventListener('click', () => { if (pendingArtifact) n.stowArtifact(x, y); else n.stow(x, y); this.open('hold') })
         }
         grid.append(cell)
       }
     }
-    for (const fish of n.hold) {
+    n.hold.forEach((fish, index) => {
       const artifact = fish.kind.startsWith('artifact:')
       const fishKind = fish.kind as FishKind
-      const piece = element('div', 'fish-item' + (artifact ? ' artifact-item' : !artifact && FISH[fishKind].difficulty === 'legendary' ? ' legendary' : ''))
-      piece.title = cargoName(fish.kind)
+      const piece = element('button', 'fish-item' + (artifact ? ' artifact-item' : !artifact && FISH[fishKind].difficulty === 'legendary' ? ' legendary' : '')) as HTMLButtonElement
+      piece.type = 'button'
+      piece.title = artifact ? cargoName(fish.kind) : cargoName(fish.kind) + ' — нажми, чтобы отпустить'
+      piece.setAttribute('aria-label', piece.title)
       piece.textContent = artifact ? '✧' : ''
       if (!artifact) piece.innerHTML = icon(fishGlyphs[fishKind], 26)
+      if (!artifact) piece.addEventListener('click', () => {
+        if (n.discardHoldItem(index)) this.open('hold')
+      })
+      else piece.disabled = true
       this.placeGridItem(piece, fish.kind, fish.x, fish.y)
       grid.append(piece)
-    }
-    if (pending && recommended) {
-      const piece = element('button', 'fish-item pending' + (rare ? ' legendary' : ''))
+    })
+    if (pendingKind && recommended) {
+      const piece = element('button', 'fish-item pending' + (rare ? ' legendary' : pendingArtifact ? ' artifact-item' : ''))
       piece.type = 'button'
       piece.setAttribute('aria-label', 'Положить в подсвеченные ячейки')
-      piece.innerHTML = icon(fishGlyphs[pending], 26)
-      this.placeGridItem(piece, pending, recommended.x, recommended.y)
-      piece.addEventListener('click', () => { n.stow(recommended.x, recommended.y); this.open() })
+      if (pendingArtifact) piece.textContent = '✧'
+      else piece.innerHTML = icon(fishGlyphs[pending as FishKind], 26)
+      this.placeGridItem(piece, pendingKind, recommended.x, recommended.y)
+      piece.addEventListener('click', () => { if (pendingArtifact) n.stowArtifact(recommended.x, recommended.y); else n.stow(recommended.x, recommended.y); this.open('hold') })
       grid.append(piece)
     }
     this.side.append(grid)
-    if (recommended) this.side.append(element('p', 'grid-help', 'Нажми на подсвеченные ячейки.'))
+    if (recommended) this.side.append(element('p', 'grid-help', 'Нажми на подсвеченные ячейки. Рыбу в трюме можно нажать, чтобы отпустить и освободить место.'))
+    else if (pendingKind) this.side.append(element('p', 'grid-help', 'Нет свободного места. Нажми на рыбу в трюме, чтобы отпустить её и разместить находку.'))
+    else if (n.hold.some(item => !item.kind.startsWith('artifact:'))) this.side.append(element('p', 'grid-help', 'Нажми на рыбу, чтобы отпустить её обратно в море.'))
   }
 
   private placeGridItem(node: HTMLElement, kind: CargoKind, x: number, y: number) {

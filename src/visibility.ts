@@ -34,7 +34,7 @@ export class LanternVisibility {
   private context = this.canvas.getContext('2d', { alpha: true })!
   private beam = beamMask()
 
-  draw(width: number, height: number, x: number, y: number, angle: number, zoom: number, light: number | undefined) {
+  draw(width: number, height: number, x: number, y: number, angle: number, zoom: number, light: number | undefined, farBlend = 0) {
     this.canvas.hidden = light === undefined
     if (light === undefined || width <= 0 || height <= 0) return
     if (this.canvas.width !== width) this.canvas.width = width
@@ -46,8 +46,11 @@ export class LanternVisibility {
     if (light <= 0) return
 
     const sight = lanternSight(light)
-    const radius = sight.radius * zoom
-    const range = sight.forward * zoom
+    // The full-screen build gets a wider lantern pool; deep-water fog then
+    // gradually removes up to 20% of that visibility.
+    const visibilityScale = 1.2 * (1 - .2 * farBlend)
+    const radius = sight.radius * zoom * visibilityScale
+    const range = sight.forward * zoom * visibilityScale
     ctx.save()
     ctx.translate(x, y)
     ctx.globalCompositeOperation = 'destination-out'
@@ -64,5 +67,15 @@ export class LanternVisibility {
     ctx.fillStyle = halo
     ctx.fillRect(-radius, -radius, radius * 2, radius * 2)
     ctx.restore()
+
+    // Deep-water haze is subtle and ramps in continuously with distance.
+    if (farBlend > 0.001) {
+      const haze = ctx.createLinearGradient(0, 0, width, height)
+      haze.addColorStop(0, `rgba(133, 157, 165, ${.025 * farBlend})`)
+      haze.addColorStop(.5, `rgba(133, 157, 165, ${.075 * farBlend})`)
+      haze.addColorStop(1, `rgba(133, 157, 165, ${.13 * farBlend})`)
+      ctx.fillStyle = haze
+      ctx.fillRect(0, 0, width, height)
+    }
   }
 }

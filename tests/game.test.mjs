@@ -11,6 +11,8 @@ const trench = FISHING_GROUNDS.find(ground => ground.id === 'trench')
 const rolls = (...values) => () => values.shift() ?? 0
 
 function sailTo(night, point, radius) {
+  // This helper validates navigability, not hull survival; hazard damage is tested separately.
+  night.hull = 100000
   for (let i = 0; i < 5400 && night.atSea; i++) {
     const dx = point.x - night.boat.x
     const dy = point.y - night.boat.y
@@ -164,6 +166,30 @@ test('terrain streaming includes view edges and only loads nearby tiles', () => 
   assert.equal(last.x + last.width, WORLD.width)
   assert.equal(last.y + last.height, WORLD.height)
   assert.ok(last.width > 0 && last.height > 0)
+})
+
+
+test('fish can be released from the hold at sea while artifacts remain protected', () => {
+  const night = newVoyage()
+  night.hold.push({ kind: 'cod', x: 0, y: 0 }, { kind: 'artifact:d-1-1', x: 2, y: 0 })
+  assert.equal(night.discardHoldItem(0), true)
+  assert.equal(night.hold.length, 1)
+  assert.equal(night.hold[0].kind, 'artifact:d-1-1')
+  assert.equal(night.discardHoldItem(0), false)
+})
+
+
+test('a discovered artifact can be stowed after releasing a fish to free one cell', () => {
+  const night = newVoyage()
+  night.hold.push({ kind: 'flounder', x: 0, y: 0 }, { kind: 'flounder', x: 2, y: 0 }, { kind: 'cod', x: 0, y: 2 }, { kind: 'cod', x: 2, y: 2 })
+  night.pendingArtifact = 'd-1-1'
+  assert.equal(night.stowArtifact(3, 2), false)
+  assert.equal(night.discardHoldItem(3), true)
+  const slot = firstFit(night.hold, 'artifact:d-1-1')
+  assert.ok(slot)
+  assert.equal(night.stowArtifact(slot.x, slot.y), true)
+  assert.equal(night.pendingArtifact, undefined)
+  assert.ok(night.hold.some(item => item.kind === 'artifact:d-1-1'))
 })
 
 test('cargo rejects overlap and fish that would hang outside the hold', () => {
